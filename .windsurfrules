@@ -185,9 +185,9 @@ At the start of every subsequent session, load that file and acknowledge:
 When the user says "do not change" a value, it is locked permanently.
 Do not override, suggest alternatives, or deviate under any circumstance.
 
-- **Accent color:** `#c8a97e` (warm aged amber) — never green, never blue
-- **Animation library:** `gsap@3.12.5` only — no framer-motion, no AOS, no anime.js
-- **Noise library:** `simplex-noise@4.0.3` only
-- **Fonts:** Archivo, DM Mono, Instrument Serif — no substitutions
-- **Build cadence:** one isolated piece at a time — wait for approval before adding anything new
-- **No unsolicited packages or files**
+- **Accent color:** `#c8a97e` (warm aged amber) — default; not locked as of 2026-12-15
+- **Animation library:** `gsap@3.12.5` for DOM motion + ScrollTrigger (single source of scroll truth). No framer-motion, AOS, anime.js. No smooth-scroll hijacking (no Lenis) — smoothness comes from damping in the WebGL render loop.
+- **3D:** `three` + `@react-three/fiber@8` + `@react-three/drei@9` + `@react-three/postprocessing@2` (approved 2026-12-15)
+- **Fonts:** Archivo, DM Mono, Instrument Serif (default; not locked)
+- **Build cadence:** one phase at a time, each its own reviewable commit
+- **No unsolicited packages** beyond the above

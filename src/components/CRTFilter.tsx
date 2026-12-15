@@ -6,41 +6,16 @@ import { HeroSection } from "@/lib/crt-sections";
 import { AboutSection } from "@/lib/crt-about-section";
 import { ProjectsSection, type ProjectData } from "@/lib/crt-projects-section";
 import { ContactSection } from "@/lib/crt-contact-section";
+import { PROJECTS } from "@/content/projects";
 
-const projects: ProjectData[] = [
-  {
-    title: "Ballstreet",
-    index: "01",
-    category: "Fantasy Sports",
-    description: "A fantasy sports game in which players buy and trade player stocks. Prices derive from real player performance, with the goal of predicting outcomes and out-earning players in your firm and across the app.",
-    tech: ["React Native", "TypeScript", "Zustand", "FastAPI", "Python", "PostgreSQL"],
-    images: Array.from({ length: 7 }, (_, i) => `/images/projects/ballstreet/${i + 1}.jpeg`),
-  },
-  {
-    title: "WildLog",
-    index: "02",
-    category: "Social Media",
-    description: "A nature-focused social platform where users share wildlife observations and experiences, from the local chipmunk to elephants on safari.",
-    tech: ["React Native", "TypeScript", "Zustand", "PostgreSQL", "Firebase", "Docker", "Fastify"],
-    images: Array.from({ length: 6 }, (_, i) => `/images/projects/wildlog/${i + 1}.jpeg`),
-  },
-  {
-    title: "CryptidHunter",
-    index: "03",
-    category: "Action RPG",
-    description: "A first-person action RPG in which a barbarian hunts and logs American cryptids across procedurally generated wilderness.",
-    tech: ["Unity", "C#", "Blender"],
-    images: Array.from({ length: 3 }, (_, i) => `/images/projects/cryptidhunter/${i + 1}.png`),
-  },
-  {
-    title: "BasketballRPG",
-    index: "04",
-    category: "RPG Game",
-    description: "A Pok\u00e9mon-style RPG following a low-poly CRT-style baller as he collects gear of legendary players and ascends GOAT Mountain.",
-    tech: ["Unity", "C#", "Blender"],
-    images: Array.from({ length: 2 }, (_, i) => `/images/projects/basketballrpg/${i + 1}.png`),
-  },
-];
+const projects: ProjectData[] = PROJECTS.map((p) => ({
+  title: p.title,
+  index: p.index,
+  category: p.category,
+  description: p.description,
+  tech: p.tech,
+  images: p.images.map((img) => img.src),
+}));
 
 export default function CRTFilter() {
   const rendererRef = useRef<CRTRenderer | null>(null);
