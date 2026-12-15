@@ -28,7 +28,8 @@ void main() {
   vBeam = smoothstep(1.0, 0.0, radial) * smoothstep(0.0, 0.25, ahead) * smoothstep(3.0, 0.5, ahead);
   vSeed = aSeed;
   vec4 mv = modelViewMatrix * vec4(p, 1.0);
-  gl_PointSize = uPixel * (0.6 + aSeed * 1.4) * (1.0 / -mv.z);
+  // capped, so motes drifting past the lens never balloon into big blurry orbs
+  gl_PointSize = min(uPixel * (0.6 + aSeed * 1.4) * (1.0 / -mv.z), uPixel * 0.25);
   gl_Position = projectionMatrix * mv;
 }`;
 

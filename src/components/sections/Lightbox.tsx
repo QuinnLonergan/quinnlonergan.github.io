@@ -72,7 +72,7 @@ export default function Lightbox() {
         <span className="label">
           {project.title} — {open.image + 1} / {project.images.length}
         </span>
-        <button ref={closeRef} type="button" onClick={close} data-cursor="hover">
+        <button ref={closeRef} type="button" onClick={close}>
           Close · Esc
         </button>
       </div>
@@ -81,10 +81,10 @@ export default function Lightbox() {
       </figure>
       {multi && (
         <div className="lightbox__controls">
-          <button type="button" onClick={() => step(-1)} aria-label="Previous screenshot" data-cursor="hover">
+          <button type="button" onClick={() => step(-1)} aria-label="Previous screenshot">
             ← Prev
           </button>
-          <button type="button" onClick={() => step(1)} aria-label="Next screenshot" data-cursor="hover">
+          <button type="button" onClick={() => step(1)} aria-label="Next screenshot">
             Next →
           </button>
         </div>

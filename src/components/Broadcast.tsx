@@ -4,7 +4,6 @@ import { useEffect, useState } from "react";
 import dynamic from "next/dynamic";
 import { useChoreography } from "@/lib/use-choreography";
 import ChannelNav from "./sections/ChannelNav";
-import Cursor from "./sections/Cursor";
 import Lightbox from "./sections/Lightbox";
 
 // three.js only loads in the browser, after the DOM is already readable
@@ -38,7 +37,6 @@ export default function Broadcast({ children }: { children: React.ReactNode }) {
       <main id="main">{children}</main>
       <div className="scanlines" aria-hidden="true" />
       <Lightbox />
-      <Cursor />
     </>
   );
 }

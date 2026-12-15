@@ -3,7 +3,7 @@ import * as THREE from "three";
 /**
  * CRT tube shader for the TV's screen mesh.
  * Ported from the original full-page post shader (barrel warp, RGB split,
- * scanlines, vignette, flicker) and extended with:
+ * scanlines, vignette) and extended with:
  *   uStatic — channel-change snow, 0..1
  *   uPower  — power-on/off: dot → line → full raster, with flash + snow
  *   uVBand  — the screen mesh only uses v ∈ [0.1218, 0.8782] of its UV space
@@ -21,6 +21,8 @@ precision highp float;
 varying vec2 vUv;
 
 uniform sampler2D uTex;
+uniform sampler2D uTexPrev;
+uniform float uMix;
 uniform float uTime;
 uniform float uStatic;
 uniform float uPower;
@@ -63,10 +65,15 @@ void main() {
   vec2 tuv = cuv + vec2(jitter, 0.0);
 
   float shift = uRgb * 0.004 + uStatic * 0.01;
-  vec3 col;
-  col.r = texture2D(uTex, vec2(tuv.x - shift, tuv.y)).r;
-  col.g = texture2D(uTex, tuv).g;
-  col.b = texture2D(uTex, vec2(tuv.x + shift, tuv.y)).b;
+  vec3 cur, prev;
+  cur.r = texture2D(uTex, vec2(tuv.x - shift, tuv.y)).r;
+  cur.g = texture2D(uTex, tuv).g;
+  cur.b = texture2D(uTex, vec2(tuv.x + shift, tuv.y)).b;
+  prev.r = texture2D(uTexPrev, vec2(tuv.x - shift, tuv.y)).r;
+  prev.g = texture2D(uTexPrev, tuv).g;
+  prev.b = texture2D(uTexPrev, vec2(tuv.x + shift, tuv.y)).b;
+  // crossfade between frames of the same channel
+  vec3 col = mix(prev, cur, uMix);
 
   // snow: warm-tinted, at roughly the old 2px static resolution
   float snowAmt = max(uStatic, 1.0 - smoothstep(0.62, 1.0, uPower));
@@ -80,15 +87,15 @@ void main() {
   float flash = (1.0 - smoothstep(0.3, 0.8, uPower)) * step(0.001, uPower);
   col = mix(col, vec3(1.0, 0.95, 0.88), flash * 0.85);
 
-  // scanlines + vignette + flicker
+  // scanlines (faded out when they get finer than a pixel, so they never moiré) + vignette
   float line = uv.y * 240.0;
-  float scan = 1.0 - uScan * 0.28 * (1.0 - smoothstep(0.25, 0.75, abs(fract(line) - 0.5) * 2.0));
+  float lineAA = 1.0 - smoothstep(0.3, 0.6, fwidth(line));
+  float scan = 1.0 - uScan * 0.28 * lineAA * (1.0 - smoothstep(0.25, 0.75, abs(fract(line) - 0.5) * 2.0));
   vec2 vc = (uv - 0.5) * 2.0;
   float vign = 1.0 - 0.28 * pow(length(vc), 2.2);
   vign -= 0.22 * pow(abs(vc.x * vc.y), 0.6);
-  float flicker = 1.0 - 0.02 * sin(uTime * 60.0);
 
-  col *= scan * vign * flicker * clip * inside * uBrightness;
+  col *= scan * vign * clip * inside * uBrightness;
 
   // glass: faint reflection band across the top-left of the tube
   float glass = smoothstep(0.55, 0.0, length((suv - vec2(0.2, 0.15)) * vec2(1.0, 1.6))) * 0.05;
@@ -105,6 +112,8 @@ export function createScreenMaterial(initial: THREE.Texture) {
     toneMapped: false,
     uniforms: {
       uTex: { value: initial },
+      uTexPrev: { value: initial },
+      uMix: { value: 1 },
       uTime: { value: 0 },
       uStatic: { value: 0 },
       uPower: { value: 0 },

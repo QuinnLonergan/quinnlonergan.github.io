@@ -72,7 +72,7 @@ export default function Contact() {
             <span className="field__line" aria-hidden="true" />
           </div>
           <div style={{ display: "flex", alignItems: "center", gap: "1.5rem", flexWrap: "wrap" }}>
-            <button className="btn" type="submit" disabled={status === "sending"} data-cursor="hover" data-magnetic>
+            <button className="btn" type="submit" disabled={status === "sending"}>
               {status === "sending" ? "Sending" : status === "error" ? "Retry" : "Send message"}
               <span className="btn__arrow" aria-hidden="true">→</span>
             </button>
@@ -84,7 +84,7 @@ export default function Contact() {
 
         <p className="contact__direct" data-reveal>
           Or reach me directly at{" "}
-          <a className="link" href={`mailto:${PROFILE.email}`} data-cursor="hover">
+          <a className="link" href={`mailto:${PROFILE.email}`}>
             {PROFILE.email}
           </a>
         </p>

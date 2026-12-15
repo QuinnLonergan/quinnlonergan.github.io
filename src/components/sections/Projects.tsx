@@ -147,7 +147,6 @@ export default function Projects() {
                       aria-label={`Show screenshot ${j + 1} of ${p.images.length}`}
                       aria-current={j === imageOf(i)}
                       tabIndex={i === active ? 0 : -1}
-                      data-cursor="hover"
                       onClick={() => setProjectImage(i, j)}
                       onDoubleClick={() => openLightbox(i, j)}
                     >
@@ -175,7 +174,6 @@ export default function Projects() {
           className="projects__screen"
           onClick={() => openLightbox(active, imageOf(active))}
           aria-label={`Open ${currentImg.alt} full size`}
-          data-cursor="hover"
         >
           <img src={currentImg.src} alt={currentImg.alt} decoding="async" />
         </button>

@@ -120,6 +120,8 @@ export default function TV({ interactive }: { interactive: boolean }) {
   const current = useRef<{ key: string; ch: Channel | null }>({ key: "", ch: null });
   const pending = useRef("");
   const staticAmt = useRef(0);
+  const fade = useRef(1);
+  const brightness = useRef(1.2);
   const power = useRef(0);
   const bootAt = useRef(performance.now() + (reduce ? 0 : 450));
   const glow = useRef(new THREE.Color("#c8a97e"));
@@ -167,17 +169,34 @@ export default function TV({ interactive }: { interactive: boolean }) {
       getChannel(key).then((ch) => {
         if (pending.current !== key) return;
         pending.current = "";
+        const prevKey = current.current.key;
         current.current = { key, ch };
-        u.uTex.value = ch.texture;
-        if (!reduce) {
-          staticAmt.current = 1;
-          fx.kick = 1;
+        // next screenshot of the same project: crossfade. A different channel: a short burst of static.
+        const sameProject = prevKey.startsWith("p:") && prevKey.split(":")[1] === key.split(":")[1];
+        if (sameProject && !reduce) {
+          u.uTexPrev.value = u.uTex.value;
+          u.uTex.value = ch.texture;
+          fade.current = 0;
+        } else {
+          u.uTex.value = ch.texture;
+          u.uTexPrev.value = ch.texture;
+          fade.current = 1;
+          if (!reduce) {
+            staticAmt.current = 0.7;
+            fx.kick = 0.6;
+          }
         }
       });
     }
-    staticAmt.current = Math.max(0, staticAmt.current - delta / 0.32);
-    // a little ever-present snow for life
-    u.uStatic.value = Math.pow(staticAmt.current, 1.4) + 0.012;
+    staticAmt.current = Math.max(0, staticAmt.current - delta / 0.25);
+    u.uStatic.value = Math.pow(staticAmt.current, 1.4);
+    fade.current = Math.min(1, fade.current + delta / 0.6);
+    u.uMix.value = fade.current * fade.current * (3 - 2 * fade.current);
+
+    // per-picture brightness, eased so a channel change doesn't pop
+    const wantB = current.current.ch?.brightness ?? 1.2;
+    brightness.current += (wantB - brightness.current) * (1 - Math.exp(-delta * 6));
+    u.uBrightness.value = brightness.current;
 
     // live timecode on the ident
     if (current.current.key === "ident" || current.current.key === "") {
@@ -194,8 +213,7 @@ export default function TV({ interactive }: { interactive: boolean }) {
     if (target) glow.current.lerp(target, 1 - Math.exp(-delta * 4));
     if (light.current) {
       light.current.color.copy(glow.current);
-      const flick = 1 - 0.04 * Math.sin(state.clock.elapsedTime * 50);
-      light.current.intensity = 9 * power.current * flick * (1 + staticAmt.current * 0.6);
+      light.current.intensity = 8 * power.current * brightness.current * (1 + staticAmt.current * 0.4);
     }
     fx.power = power.current;
   });
@@ -206,14 +224,18 @@ export default function TV({ interactive }: { interactive: boolean }) {
       if (!current.current.key) {
         current.current = { key: "ident", ch };
         material.uniforms.uTex.value = ch.texture;
+        material.uniforms.uTexPrev.value = ch.texture;
       }
     });
   }, [material]);
 
+  // the TV is draggable in the hero: show the system grab cursor over it
   const cursor = (on: boolean) => () => {
-    if (!interactive) return;
-    document.documentElement.classList.toggle("cursor-drag", on);
+    document.body.style.cursor = on && interactive ? "grab" : "";
   };
+  useEffect(() => {
+    if (!interactive) document.body.style.cursor = "";
+  }, [interactive]);
 
   return (
     <PresentationControls

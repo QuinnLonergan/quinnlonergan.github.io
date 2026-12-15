@@ -22,6 +22,8 @@ export interface Channel {
   texture: THREE.CanvasTexture;
   /** average colour, used to tint the light the screen casts into the room */
   glow: THREE.Color;
+  /** screen brightness for this picture: light images (e.g. white app UIs) are turned down */
+  brightness: number;
   /** redraw hook for live channels (timecode) */
   tick?: (seconds: number) => void;
 }
@@ -54,6 +56,33 @@ function toTexture(canvas: HTMLCanvasElement) {
   t.generateMipmaps = true;
   t.minFilter = THREE.LinearMipmapLinearFilter;
   return t;
+}
+
+/** Light pictures would blow out under the tube's gain + bloom, dark ones need a lift. */
+function brightnessFor(canvas: HTMLCanvasElement) {
+  const s = document.createElement("canvas");
+  s.width = 16;
+  s.height = 12;
+  const x = s.getContext("2d")!;
+  x.drawImage(canvas, 0, 0, 16, 12);
+  const d = x.getImageData(0, 0, 16, 12).data;
+  let lum = 0;
+  let bright = 0;
+  for (let i = 0; i < d.length; i += 4) {
+    const l = (0.2126 * d[i] + 0.7152 * d[i + 1] + 0.0722 * d[i + 2]) / 255;
+    lum += l;
+    if (l > 0.7) bright++;
+  }
+  const n = d.length / 4;
+  // a white phone UI on a dark background has a low average but still glares: weight bright area
+  const metric = Math.max(lum / n, (bright / n) * 2);
+  // the shader works in linear light: 0.45 still reads as ~70% on screen
+  const t = THREE.MathUtils.smoothstep(metric, 0.1, 0.4);
+  return THREE.MathUtils.lerp(1.15, 0.45, t);
+}
+
+function finish(canvas: HTMLCanvasElement) {
+  return { texture: toTexture(canvas), glow: averageColor(canvas), brightness: brightnessFor(canvas) };
 }
 
 function averageColor(canvas: HTMLCanvasElement) {
@@ -143,6 +172,7 @@ export function identChannel(): Channel {
   return {
     texture,
     glow: averageColor(canvas),
+    brightness: brightnessFor(canvas),
     tick: (s) => {
       draw(s);
       texture.needsUpdate = true;
@@ -185,7 +215,7 @@ export function testCardChannel(): Channel {
   x.fillStyle = C.accent;
   x.fillText(`${PROFILE.role.toUpperCase()} · EST. 2022`, SCREEN_W / 2, SCREEN_H * 0.88);
   osd(x, "02", "About");
-  return { texture: toTexture(canvas), glow: averageColor(canvas) };
+  return finish(canvas);
 }
 
 /* ── CH 04: stand by / message received ── */
@@ -217,7 +247,7 @@ export function cardChannel(kind: "standby" | "received" | "error"): Channel {
   x.font = `400 28px ${F.mono()}`;
   x.fillStyle = C.muted;
   x.fillText(PROFILE.email.toUpperCase(), SCREEN_W / 2, SCREEN_H - 90);
-  return { texture: toTexture(canvas), glow: averageColor(canvas) };
+  return finish(canvas);
 }
 
 /* ── CH 03: projects ── */
@@ -275,7 +305,8 @@ export async function projectChannel(projectIdx: number, imageIdx: number): Prom
   } else {
     const n = p.images.length;
     const order = [(imageIdx - 1 + n) % n, imageIdx, (imageIdx + 1) % n];
-    const imgs = await Promise.all(order.map((i) => loadImage(p.images[i].sm)));
+    // centre shot at full resolution so small app text stays readable on the tube
+    const imgs = await Promise.all(order.map((i, k) => loadImage(k === 1 ? p.images[i].src : p.images[i].sm)));
     const centerH = SCREEN_H * 0.76;
     const sideH = SCREEN_H * 0.62;
     const gap = 36;
@@ -316,5 +347,5 @@ export async function projectChannel(projectIdx: number, imageIdx: number): Prom
   x.fillText(p.category.toUpperCase(), 64, SCREEN_H - 56);
   x.restore();
 
-  return { texture: toTexture(canvas), glow: averageColor(canvas) };
+  return finish(canvas);
 }

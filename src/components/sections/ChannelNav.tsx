@@ -53,7 +53,7 @@ export default function ChannelNav() {
 
   return (
     <header className="nav">
-      <a className="nav__id" href="#home" onClick={(e) => go(e, "home")} data-cursor="hover">
+      <a className="nav__id" href="#home" onClick={(e) => go(e, "home")}>
         <span className="label">{PROFILE.name}</span>
         <span className="label">{PROFILE.role}</span>
       </a>
@@ -67,7 +67,6 @@ export default function ChannelNav() {
                 href={`#${c.id}`}
                 aria-current={channel === i}
                 onClick={(e) => go(e, c.id)}
-                data-cursor="hover"
               >
                 <span className="nav__ch-num">CH-{c.ch.slice(1)}</span>
                 <span className="nav__ch-label">{c.label}</span>
