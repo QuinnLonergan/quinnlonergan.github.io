@@ -3,7 +3,7 @@
 import { useMemo, useRef } from "react";
 import * as THREE from "three";
 import { useFrame } from "@react-three/fiber";
-import { ContactShadows, Environment, Lightformer, MeshReflectorMaterial } from "@react-three/drei";
+import { ContactShadows, Environment, Lightformer } from "@react-three/drei";
 import { getState, stage } from "@/lib/scroll-store";
 import { ROOM, prefersReducedMotion } from "./layout";
 import { fx } from "./fx";
@@ -94,7 +94,51 @@ function Lamp({ lightRef, shadeRef }: { lightRef: React.RefObject<THREE.PointLig
   );
 }
 
-export default function Room({ quality }: { quality: "high" | "low" }) {
+/** Soft radial falloff, drawn once. Used for the pool of screen light on the floor. */
+function poolTexture() {
+  const c = document.createElement("canvas");
+  c.width = c.height = 128;
+  const x = c.getContext("2d")!;
+  const g = x.createRadialGradient(64, 64, 0, 64, 64, 64);
+  g.addColorStop(0, "rgba(255,255,255,1)");
+  g.addColorStop(0.35, "rgba(255,255,255,0.45)");
+  g.addColorStop(1, "rgba(255,255,255,0)");
+  x.fillStyle = g;
+  x.fillRect(0, 0, 128, 128);
+  const t = new THREE.CanvasTexture(c);
+  t.colorSpace = THREE.SRGBColorSpace;
+  return t;
+}
+
+/**
+ * The screen's light pooling on the floor. Replaces a reflector material, which
+ * re-rendered the whole scene and blurred it every frame; this is one additive quad.
+ */
+function FloorGlow() {
+  const mat = useMemo(
+    () =>
+      new THREE.MeshBasicMaterial({
+        map: poolTexture(),
+        color: "#c8a97e",
+        transparent: true,
+        opacity: 0,
+        depthWrite: false,
+        blending: THREE.AdditiveBlending,
+      }),
+    []
+  );
+  useFrame(() => {
+    if (fx.glow) mat.color.copy(fx.glow);
+    mat.opacity = 0.07 * fx.glowStrength;
+  });
+  return (
+    <mesh material={mat} rotation={[-Math.PI / 2, 0, 0]} position={[0, 0.004, ROOM.cabinet.z + ROOM.cabinet.d / 2 + 0.75]} scale={[3.2, 2.2, 1]} renderOrder={1}>
+      <planeGeometry args={[1, 1]} />
+    </mesh>
+  );
+}
+
+export default function Room() {
   const lamp = useRef<THREE.PointLight>(null);
   const shade = useRef<THREE.MeshStandardMaterial>(null);
   const key = useRef<THREE.SpotLight>(null);
@@ -158,25 +202,10 @@ export default function Room({ quality }: { quality: "high" | "low" }) {
       {/* floor */}
       <mesh rotation={[-Math.PI / 2, 0, 0]} receiveShadow>
         <planeGeometry args={[30, 30]} />
-        {quality === "high" ? (
-          <MeshReflectorMaterial
-            blur={[400, 120]}
-            resolution={512}
-            mixBlur={1}
-            mixStrength={1.4}
-            mirror={0.4}
-            roughness={0.85}
-            depthScale={1}
-            minDepthThreshold={0.4}
-            maxDepthThreshold={1.4}
-            color={FLOOR}
-            metalness={0.4}
-          />
-        ) : (
-          <meshStandardMaterial color={FLOOR} roughness={0.8} metalness={0.2} />
-        )}
+        <meshStandardMaterial color={FLOOR} roughness={0.85} metalness={0.4} />
       </mesh>
 
+      <FloorGlow />
       <Cabinet />
       <Lamp lightRef={lamp} shadeRef={shade} />
       <ContactShadows

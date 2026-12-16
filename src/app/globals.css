@@ -124,7 +124,6 @@ body {
 }
 .mask__inner {
   display: block;
-  will-change: transform;
 }
 
 /* Animated underline link */
@@ -231,7 +230,6 @@ html.has-stage .stage-fallback {
     rgba(0, 0, 0, 0.06) 2px,
     rgba(0, 0, 0, 0.06) 3px
   );
-  mix-blend-mode: multiply;
 }
 
 /* ───────────────────────── Channel nav ───────────────────────── */
@@ -622,9 +620,14 @@ main {
   position: relative;
   grid-area: 1 / 1;
   visibility: hidden;
+  opacity: 0;
+  /* outgoing project fades instead of blinking out under the incoming reveal */
+  transition: opacity 0.35s var(--ease-out), visibility 0s linear 0.35s;
 }
 .project[data-active="true"] {
   visibility: visible;
+  opacity: 1;
+  transition: opacity 0.2s var(--ease-out);
 }
 
 .project__index {
@@ -781,6 +784,10 @@ main {
 }
 html.has-stage .projects__screen {
   opacity: 0;
+}
+/* the TV shows it: don't decode/paint the hidden copy on every project change */
+html.has-stage .projects__screen img {
+  visibility: hidden;
 }
 @media (max-width: 899px) {
   .projects__screen {
@@ -964,8 +971,7 @@ html.has-stage .projects__screen {
   display: grid;
   grid-template-rows: auto 1fr auto;
   padding: 1.25rem var(--pad-x);
-  background: rgba(8, 6, 5, 0.96);
-  backdrop-filter: blur(6px);
+  background: rgba(8, 6, 5, 0.97);
 }
 .lightbox__bar {
   display: flex;

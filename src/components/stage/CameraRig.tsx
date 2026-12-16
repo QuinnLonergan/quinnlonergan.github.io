@@ -66,12 +66,15 @@ export default function CameraRig({ mobile }: { mobile: boolean }) {
       curLook: new THREE.Vector3().copy(layout.screen),
       ndc: shots[0].ndc,
       init: false,
+      proj: { ...shots[2] } as Shot,
     }),
     // eslint-disable-next-line react-hooks/exhaustive-deps
     []
   );
 
-  useFrame((_, delta) => {
+  useFrame((_, rawDelta) => {
+    // a long frame (tab switch, GC) shouldn't make the camera lurch to catch up
+    const delta = Math.min(rawDelta, 1 / 30);
     const p = Math.max(0, Math.min(3, stage.position));
     const i = Math.min(2, Math.floor(p));
     const f = p - i;
@@ -83,7 +86,10 @@ export default function CameraRig({ mobile }: { mobile: boolean }) {
     const shotFor = (idx: number): Shot => {
       if (idx !== 2) return shots[idx];
       const proj = getState().project;
-      return { ...shots[2], yaw: shots[2].yaw + (proj - 1.5) * 2.2, dist: shots[2].dist - (proj % 2) * 0.05 };
+      Object.assign(tmp.proj, shots[2]);
+      tmp.proj.yaw = shots[2].yaw + (proj - 1.5) * 2.2;
+      tmp.proj.dist = shots[2].dist - (proj % 2) * 0.05;
+      return tmp.proj;
     };
     shotPose(shotFor(i), tmp.a);
     shotPose(shotFor(Math.min(3, i + 1)), tmp.b);

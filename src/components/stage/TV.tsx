@@ -2,10 +2,10 @@
 
 import { useEffect, useMemo, useRef } from "react";
 import * as THREE from "three";
-import { useFrame } from "@react-three/fiber";
+import { useFrame, useThree } from "@react-three/fiber";
 import { PresentationControls, useGLTF } from "@react-three/drei";
 import { RectAreaLightUniformsLib } from "three/examples/jsm/lights/RectAreaLightUniformsLib.js";
-import { getState, setState } from "@/lib/scroll-store";
+import { getState, setState, useBroadcast, type BroadcastState } from "@/lib/scroll-store";
 import { PROJECTS } from "@/content/projects";
 import { createScreenMaterial } from "./ScreenMaterial";
 import {
@@ -22,8 +22,7 @@ RectAreaLightUniformsLib.init();
 
 const MODEL = "/crt_tv.glb";
 
-function channelKey() {
-  const s = getState();
+function channelKey(s: BroadcastState) {
   switch (s.channel) {
     case 0:
       return "ident";
@@ -44,8 +43,20 @@ async function buildChannel(key: string): Promise<Channel> {
   return projectChannel(Number(p), Number(i));
 }
 
-export default function TV({ interactive }: { interactive: boolean }) {
+/** run work when the main thread is free, so it never lands on a scroll frame */
+function idle(fn: () => void, timeout = 1200) {
+  const w = window as Window & { requestIdleCallback?: (cb: () => void, o?: { timeout: number }) => number };
+  if (w.requestIdleCallback) w.requestIdleCallback(fn, { timeout });
+  else window.setTimeout(fn, 60);
+}
+
+/** project pictures kept on the GPU at once (each is ~4 MB with mipmaps) */
+const MAX_PROJECT_TEXTURES = 8;
+
+export default function TV() {
   const { scene } = useGLTF(MODEL);
+  const gl = useThree((s) => s.gl);
+  const interactive = useBroadcast((s) => s.channel === 0);
   const reduce = useMemo(prefersReducedMotion, []);
 
   // ── Normalise the model, find the screen, swap in the CRT shader ──
@@ -130,24 +141,75 @@ export default function TV({ interactive }: { interactive: boolean }) {
 
   const getChannel = (key: string) => {
     let p = cache.current.get(key);
-    if (!p) {
-      p = buildChannel(key);
+    if (p) {
+      // refresh LRU order
+      cache.current.delete(key);
       cache.current.set(key, p);
-      // live channel must not be cached forever if it failed
-      p.catch(() => cache.current.delete(key));
+      return p;
     }
+    p = buildChannel(key).then(
+      (ch) =>
+        // upload (and build mipmaps) now, while idle, instead of on the frame it goes on air
+        new Promise<Channel>((resolve) =>
+          idle(() => {
+            gl.initTexture(ch.texture);
+            resolve(ch);
+          }, 200)
+        )
+    );
+    cache.current.set(key, p);
+    // must not be cached forever if it failed
+    p.catch(() => cache.current.delete(key));
+    evict();
     return p;
   };
 
-  // warm the cache: every project's first frame, after first paint
+  // drop the oldest project pictures that aren't on screen
+  const evict = () => {
+    const keys = Array.from(cache.current.keys()).filter((k) => k.startsWith("p:"));
+    let extra = keys.length - MAX_PROJECT_TEXTURES;
+    for (const k of keys) {
+      if (extra <= 0) break;
+      if (k === current.current.key || k === pending.current) continue;
+      const p = cache.current.get(k)!;
+      cache.current.delete(k);
+      extra--;
+      p.then((ch) => {
+        const u = material.uniforms;
+        if (u.uTex.value !== ch.texture && u.uTexPrev.value !== ch.texture) ch.texture.dispose();
+      }).catch(() => {});
+    }
+  };
+
+  // warm the cache one channel at a time while idle: never a burst of work mid-scroll
+  const warm = (keys: string[]) => {
+    const next = keys.shift();
+    if (!next) return;
+    idle(() => {
+      getChannel(next).finally(() => warm(keys));
+    });
+  };
   useEffect(() => {
-    const id = window.setTimeout(() => {
-      PROJECTS.forEach((_, i) => getChannel(`p:${i}:0`));
-      getChannel("testcard");
-      getChannel("standby");
-    }, 1500);
+    const id = window.setTimeout(() => warm(["testcard", ...PROJECTS.map((_, i) => `p:${i}:0`), "standby"]), 1200);
     return () => window.clearTimeout(id);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+
+  // in a project, have the next picture ready before the auto-cycle asks for it
+  const project = useBroadcast((s) => (s.channel === 2 ? s.project : -1));
+  const image = useBroadcast((s) => (s.channel === 2 ? s.images[s.project] ?? 0 : -1));
+  useEffect(() => {
+    if (project < 0) return;
+    const n = PROJECTS[project].images.length;
+    const keys = [`p:${project}:${(image + 1) % n}`];
+    if (project + 1 < PROJECTS.length) keys.push(`p:${project + 1}:0`);
+    const id = window.setTimeout(() => warm(keys), 400);
+    return () => window.clearTimeout(id);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [project, image]);
+
+  const lastState = useRef<BroadcastState | null>(null);
+  const lastKey = useRef("");
 
   useFrame((state, delta) => {
     const u = material.uniforms;
@@ -163,7 +225,11 @@ export default function TV({ interactive }: { interactive: boolean }) {
     u.uPower.value = power.current;
 
     // channel
-    const key = channelKey();
+    if (s !== lastState.current) {
+      lastState.current = s;
+      lastKey.current = channelKey(s);
+    }
+    const key = lastKey.current;
     if (key !== current.current.key && key !== pending.current) {
       pending.current = key;
       getChannel(key).then((ch) => {
@@ -181,10 +247,7 @@ export default function TV({ interactive }: { interactive: boolean }) {
           u.uTex.value = ch.texture;
           u.uTexPrev.value = ch.texture;
           fade.current = 1;
-          if (!reduce) {
-            staticAmt.current = 0.7;
-            fx.kick = 0.6;
-          }
+          if (!reduce) staticAmt.current = 0.6;
         }
       });
     }
@@ -216,6 +279,8 @@ export default function TV({ interactive }: { interactive: boolean }) {
       light.current.intensity = 8 * power.current * brightness.current * (1 + staticAmt.current * 0.4);
     }
     fx.power = power.current;
+    fx.glow = glow.current;
+    fx.glowStrength = power.current * brightness.current * (1 + staticAmt.current * 0.4);
   });
 
   // start on the ident with its timecode

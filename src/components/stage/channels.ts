@@ -44,6 +44,9 @@ function makeCanvas() {
   const c = document.createElement("canvas");
   c.width = SCREEN_W;
   c.height = SCREEN_H;
+  // CPU-backed on purpose: reading pixels from a GPU canvas (for the brightness/glow sample)
+  // makes the main thread wait for the GPU to drain, a visible hitch on every channel change.
+  c.getContext("2d", { willReadFrequently: true });
   return c;
 }
 
@@ -58,53 +61,45 @@ function toTexture(canvas: HTMLCanvasElement) {
   return t;
 }
 
-/** Light pictures would blow out under the tube's gain + bloom, dark ones need a lift. */
-function brightnessFor(canvas: HTMLCanvasElement) {
-  const s = document.createElement("canvas");
-  s.width = 16;
-  s.height = 12;
-  const x = s.getContext("2d")!;
-  x.drawImage(canvas, 0, 0, 16, 12);
-  const d = x.getImageData(0, 0, 16, 12).data;
-  let lum = 0;
-  let bright = 0;
+/** One tiny sample of the picture: its average colour (the room light) and how bright it reads. */
+let sampler: CanvasRenderingContext2D | null = null;
+function analyse(canvas: HTMLCanvasElement) {
+  if (!sampler) {
+    const s = document.createElement("canvas");
+    s.width = 16;
+    s.height = 12;
+    sampler = s.getContext("2d", { willReadFrequently: true })!;
+  }
+  sampler.clearRect(0, 0, 16, 12);
+  sampler.drawImage(canvas, 0, 0, 16, 12);
+  const d = sampler.getImageData(0, 0, 16, 12).data;
+  let r = 0, g = 0, b = 0, lum = 0, bright = 0;
   for (let i = 0; i < d.length; i += 4) {
+    r += d[i];
+    g += d[i + 1];
+    b += d[i + 2];
     const l = (0.2126 * d[i] + 0.7152 * d[i + 1] + 0.0722 * d[i + 2]) / 255;
     lum += l;
     if (l > 0.7) bright++;
   }
   const n = d.length / 4;
-  // a white phone UI on a dark background has a low average but still glares: weight bright area
+
+  // Light pictures would blow out under the tube's gain + bloom, dark ones need a lift.
+  // A white phone UI on a dark background has a low average but still glares: weight bright area.
   const metric = Math.max(lum / n, (bright / n) * 2);
   // the shader works in linear light: 0.45 still reads as ~70% on screen
-  const t = THREE.MathUtils.smoothstep(metric, 0.1, 0.4);
-  return THREE.MathUtils.lerp(1.15, 0.45, t);
-}
+  const brightness = THREE.MathUtils.lerp(1.15, 0.45, THREE.MathUtils.smoothstep(metric, 0.1, 0.4));
 
-function finish(canvas: HTMLCanvasElement) {
-  return { texture: toTexture(canvas), glow: averageColor(canvas), brightness: brightnessFor(canvas) };
-}
-
-function averageColor(canvas: HTMLCanvasElement) {
-  const s = document.createElement("canvas");
-  s.width = 8;
-  s.height = 6;
-  const x = s.getContext("2d")!;
-  x.drawImage(canvas, 0, 0, 8, 6);
-  const d = x.getImageData(0, 0, 8, 6).data;
-  let r = 0, g = 0, b = 0;
-  for (let i = 0; i < d.length; i += 4) {
-    r += d[i];
-    g += d[i + 1];
-    b += d[i + 2];
-  }
-  const n = d.length / 4;
-  const col = new THREE.Color(r / n / 255, g / n / 255, b / n / 255);
-  // keep it warm and never fully dark — this is a light source
+  const glow = new THREE.Color(r / n / 255, g / n / 255, b / n / 255);
+  // keep it warm and never fully dark: this is a light source
   const hsl = { h: 0, s: 0, l: 0 };
-  col.getHSL(hsl);
-  col.setHSL(hsl.h, Math.min(0.55, hsl.s), Math.max(0.55, hsl.l));
-  return col;
+  glow.getHSL(hsl);
+  glow.setHSL(hsl.h, Math.min(0.55, hsl.s), Math.max(0.55, hsl.l));
+  return { glow, brightness };
+}
+
+function finish(canvas: HTMLCanvasElement): Channel {
+  return { texture: toTexture(canvas), ...analyse(canvas) };
 }
 
 /* ── OSD: the on-screen-display chrome every channel shares ── */
@@ -171,8 +166,7 @@ export function identChannel(): Channel {
   const texture = toTexture(canvas);
   return {
     texture,
-    glow: averageColor(canvas),
-    brightness: brightnessFor(canvas),
+    ...analyse(canvas),
     tick: (s) => {
       draw(s);
       texture.needsUpdate = true;
@@ -252,19 +246,36 @@ export function cardChannel(kind: "standby" | "received" | "error"): Channel {
 
 /* ── CH 03: projects ── */
 
-const imageCache = new Map<string, Promise<HTMLImageElement>>();
+const imageCache = new Map<string, Promise<ImageBitmap>>();
+
+/**
+ * Fetch + decode on a background thread. An <img> (even after img.decode()) gets decoded
+ * again, synchronously, the moment it's drawn into a canvas: 20-30 ms per screenshot,
+ * landing right on a channel change.
+ */
+const MAX_BITMAPS = 8;
 
 export function loadImage(src: string) {
   let p = imageCache.get(src);
-  if (!p) {
-    p = new Promise((resolve, reject) => {
-      const img = new Image();
-      img.decoding = "async";
-      img.onload = () => resolve(img);
-      img.onerror = reject;
-      img.src = src;
-    });
+  if (p) {
+    imageCache.delete(src);
     imageCache.set(src, p);
+  } else {
+    p = fetch(src)
+      .then((r) => {
+        if (!r.ok) throw new Error(`${r.status} ${src}`);
+        return r.blob();
+      })
+      .then((b) => createImageBitmap(b));
+    imageCache.set(src, p);
+    p.catch(() => imageCache.delete(src));
+    // decoded pixels are big: keep only the most recent few (channel textures are cached separately)
+    while (imageCache.size > MAX_BITMAPS) {
+      const [oldest, old] = imageCache.entries().next().value as [string, Promise<ImageBitmap>];
+      imageCache.delete(oldest);
+      // let any draw already waiting on it finish first
+      old.then((b) => setTimeout(() => b.close(), 2000)).catch(() => {});
+    }
   }
   return p;
 }
@@ -292,9 +303,9 @@ export async function projectChannel(projectIdx: number, imageIdx: number): Prom
 
   if (p.orientation === "landscape") {
     const img = await loadImage(p.images[imageIdx].src);
-    const s = Math.max(SCREEN_W / img.naturalWidth, SCREEN_H / img.naturalHeight);
-    const w = img.naturalWidth * s;
-    const h = img.naturalHeight * s;
+    const s = Math.max(SCREEN_W / img.width, SCREEN_H / img.height);
+    const w = img.width * s;
+    const h = img.height * s;
     x.drawImage(img, (SCREEN_W - w) / 2, (SCREEN_H - h) / 2, w, h);
     // darken the top band so the OSD reads
     const g = x.createLinearGradient(0, 0, 0, 180);
@@ -310,7 +321,7 @@ export async function projectChannel(projectIdx: number, imageIdx: number): Prom
     const centerH = SCREEN_H * 0.76;
     const sideH = SCREEN_H * 0.62;
     const gap = 36;
-    const widths = imgs.map((img, i) => (img.naturalWidth / img.naturalHeight) * (i === 1 ? centerH : sideH));
+    const widths = imgs.map((img, i) => (img.width / img.height) * (i === 1 ? centerH : sideH));
     const total = widths[0] + widths[1] + widths[2] + gap * 2;
     let cx = (SCREEN_W - total) / 2;
     imgs.forEach((img, i) => {
